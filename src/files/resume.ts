@@ -65,7 +65,7 @@ function parseIssue(entry: WorkspaceEntry, markdown: string): ResumeIssue {
 }
 
 function isClosed(status: string | null): boolean {
-  const firstLine = status?.split('\n', 1)[0].trim() ?? ''
+  const firstLine = status?.trimStart().split('\n', 1)[0].trimEnd() ?? ''
   return /^(done|closed|completed|resolved|cancell?ed|archived|完了|解決済み|対応済み|アーカイブ済み)[.。]?$/iu.test(firstLine)
 }
 

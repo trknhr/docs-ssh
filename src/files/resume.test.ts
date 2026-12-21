@@ -68,6 +68,13 @@ describe('resume', () => {
     })
   })
 
+  it('ignores blank lines containing full-width spaces before a closed status', async () => {
+    const summary = await collectResume([entry('done.md')], async () => '## Status\n\u3000\n完了\n\n公開済み', {
+      project: 'demo', limit: 5,
+    })
+    expect(summary.issues).toEqual([])
+  })
+
   it('limits open issues after filtering and breaks timestamp ties by path', async () => {
     const read = vi.fn(async (path: string) => path.endsWith('/a.md') ? 'status: closed' : 'status: pending')
     const summary = await collectResume([entry('c.md'), entry('b.md'), entry('a.md')], read, {
