@@ -62,6 +62,7 @@ function createHttpRules(): string[] {
 
 function createFilesCommandReference(): string[] {
   return [
+    '- Resume work with `docs-ssh resume [issue] [--limit <n>] --json`. Check the issue path and modification time.',
     '- List: `docs-ssh files list [path] --json`',
     '- Stat: `docs-ssh files stat [path] --json`',
     '- Search: `docs-ssh files search <query> [--path <path>] [--glob <glob>]... [--limit <n>] [--mode literal|regex] [--case smart|sensitive|insensitive] --json`',
@@ -77,6 +78,7 @@ function createFilesCommandExamples(): string[] {
     'test -n "$DOCS_SSH_TOKEN"',
     'docs-ssh files list --json',
     'docs-ssh files read README.md',
+    'docs-ssh resume --json',
     'docs-ssh files list tasks --json',
     "docs-ssh files search keyword --path tasks --glob '*.md' --json",
     'docs-ssh files mkdir tasks/example --json',
@@ -166,6 +168,8 @@ export function createSkillMarkdown(opts: HelperContentOptions): string {
     'The search response contains structured `path`, `line`, `text`, and `submatches` fields. The API does not support delete or rename.',
     '',
     'Use `issues/` for what to do, why, status, and next action. Use `tasks/` for research, logs, conclusions, generated artifacts, and work results.',
+    'Read `issues/<slug>.md` before editing it. Update `## Status`, `## Next`, `## Decisions` and `## Results`.',
+    'Link to task files under Results. Put `done` on the first line under Status when finished.',
     '',
   ].join('\n')
 }

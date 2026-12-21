@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { runFilesCommand } from './command.js'
+import { runFilesCommand, runResumeCommand } from './command.js'
 
 const tempDirs: string[] = []
 
@@ -44,6 +44,37 @@ function createOutput() {
 afterEach(async () => {
   vi.restoreAllMocks()
   await Promise.all(tempDirs.splice(0).map((dir) => rm(dir, { force: true, recursive: true })))
+})
+
+describe('runResumeCommand', () => {
+  it('supports help without configuration and rejects invalid arguments before network access', async () => {
+    const stdout = createOutput()
+    const options = { stdout: stdout.stream, env: {}, fetch: vi.fn<typeof fetch>() }
+    await runResumeCommand(['--help'], options)
+    expect(stdout.text()).toContain('docs-ssh resume [issue]')
+    await expect(runResumeCommand(['--limit', '0'], options)).rejects.toThrow('--limit must be a positive integer')
+    await expect(runResumeCommand(['--limit=1.2'], options)).rejects.toThrow('--limit must be an integer')
+    await expect(runResumeCommand(['--force'], options)).rejects.toThrow('Unknown flag --force')
+    await expect(runResumeCommand(['one', 'two'], options)).rejects.toThrow('resume accepts at most one argument')
+    const { nestedDir } = await createProjectDir()
+    await expect(runResumeCommand([], { ...options, cwd: nestedDir })).rejects.toThrow('DOCS_SSH_TOKEN')
+    expect(options.fetch).not.toHaveBeenCalled()
+  })
+
+  it('reports an authorization error reading an issue instead of returning an empty summary', async () => {
+    const { nestedDir } = await createProjectDir()
+    const stdout = createOutput()
+    const fetchMock = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ entries: [{ type: 'file', path: 'issues/test.md', name: 'test.md' }] }))
+      .mockResolvedValueOnce(jsonResponse({ error: { code: 'insufficient_scope' } }, 403))
+    await expect(runResumeCommand(['--json'], {
+      cwd: nestedDir,
+      env: { DOCS_SSH_TOKEN: 'test-token' },
+      fetch: fetchMock,
+      stdout: stdout.stream,
+    })).rejects.toThrow('HTTP 403 insufficient_scope')
+    expect(stdout.text()).toBe('')
+  })
 })
 
 describe('runFilesCommand', () => {
