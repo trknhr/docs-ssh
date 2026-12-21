@@ -1,4 +1,4 @@
-import type { Bash } from 'just-bash'
+import { Bash } from 'just-bash'
 import { describe, expect, it, vi } from 'vitest'
 import {
   createCompletionEngine,
@@ -7,47 +7,6 @@ import {
   parseCompletionContext,
   shellQuote,
 } from './completion.js'
-
-interface ExecResult {
-  exitCode?: number
-  stdout?: string
-}
-
-interface MockBashConfig {
-  exec?: (command: string) => ExecResult | Promise<ExecResult>
-  home?: string
-  entries?: Record<string, string[]>
-  stats?: Record<string, boolean>
-}
-
-function createMockBash(config: MockBashConfig = {}) {
-  const exec = vi.fn(async (command: string) => {
-    if (config.exec) return config.exec(command)
-    return { exitCode: 1, stdout: '' }
-  })
-  const getEnv = vi.fn(() => ({ HOME: config.home ?? '/home/tester' }))
-  const readdir = vi.fn(async (path: string) => {
-    const entries = config.entries?.[path]
-    if (!entries) throw new Error(`ENOENT: ${path}`)
-    return entries
-  })
-  const stat = vi.fn(async (path: string) => {
-    const isDirectory = config.stats?.[path]
-    if (typeof isDirectory === 'undefined') throw new Error(`ENOENT: ${path}`)
-    return { isDirectory }
-  })
-
-  return {
-    bash: {
-      exec,
-      fs: { readdir, stat },
-      getEnv,
-    } as unknown as Bash,
-    exec,
-    readdir,
-    stat,
-  }
-}
 
 describe('completion helpers', () => {
   it('finds the current command start and ignores separators inside quotes', () => {
@@ -82,12 +41,8 @@ describe('completion helpers', () => {
   })
 
   it('prioritizes syntax-aware variable completion', async () => {
-    const { bash, exec } = createMockBash({
-      exec: (command) =>
-        command === 'compgen -A variable -- HO'
-          ? { exitCode: 0, stdout: 'HOME' }
-          : { exitCode: 1, stdout: '' },
-    })
+    const bash = new Bash()
+    const exec = vi.spyOn(bash, 'exec').mockResolvedValue({ env: {}, exitCode: 0, stderr: '', stdout: 'HOME' })
 
     const engine = createCompletionEngine(bash)
     await expect(engine.complete('$HO', '/')).resolves.toEqual([['$HOME '], '$HO'])
@@ -95,26 +50,22 @@ describe('completion helpers', () => {
   })
 
   it('completes commands when the cursor is in command position', async () => {
-    const { bash } = createMockBash({
-      exec: (command) =>
-        command === 'compgen -A command -- gr'
-          ? { exitCode: 0, stdout: 'grep\ngroupadd' }
-          : { exitCode: 1, stdout: '' },
+    const bash = new Bash()
+    const exec = vi.spyOn(bash, 'exec').mockResolvedValue({
+      env: {},
+      exitCode: 0,
+      stderr: '',
+      stdout: 'grep\ngroupadd',
     })
 
     const engine = createCompletionEngine(bash)
     await expect(engine.complete('echo ok; gr', '/')).resolves.toEqual([['grep', 'groupadd'], 'gr'])
+    expect(exec).toHaveBeenCalledWith('compgen -A command -- gr', { cwd: '/' })
   })
 
   it('uses custom completion results before falling back to files', async () => {
-    const { bash, readdir } = createMockBash({
-      entries: {
-        '/workspace': ['readme.md'],
-      },
-      stats: {
-        '/workspace/readme.md': false,
-      },
-    })
+    const bash = new Bash({ files: { '/workspace/readme.md': '' } })
+    const readdir = vi.spyOn(bash.fs, 'readdir')
     const completeFn = vi.fn(async () => ['--help'])
     const engine = createCompletionEngine(bash, completeFn)
 
@@ -129,14 +80,11 @@ describe('completion helpers', () => {
   })
 
   it('falls back to file completion when no custom hits are available', async () => {
-    const { bash } = createMockBash({
-      entries: {
-        '/workspace': ['readme.md', 'notes.md', 'docs'],
-      },
-      stats: {
-        '/workspace/readme.md': false,
-        '/workspace/notes.md': false,
-        '/workspace/docs': true,
+    const bash = new Bash({
+      files: {
+        '/workspace/readme.md': '',
+        '/workspace/notes.md': '',
+        '/workspace/docs/index.md': '',
       },
     })
 

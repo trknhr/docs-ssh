@@ -753,6 +753,23 @@ describe('createAuthStore', () => {
     authStore.close()
   })
 
+  it('reads legacy comma-separated scopes and keeps API token restrictions separate from SSH', async () => {
+    const dbPath = resolve(await createTempDir(), 'auth.sqlite')
+    const authStore = createAuthStore({ dbPath })
+    authStore.ensureSingleTenantOwner()
+    const token = authStore.createApiToken({ projectSlug: 'default' })
+    const session = authStore.createSshSession({ publicKey: generateSshEd25519KeyPair().public })
+    const database = new Database(dbPath)
+    const scopes = 'project:read, home:read, project:write, project:read'
+    database.prepare('UPDATE api_tokens SET scopes = ? WHERE id = ?').run(scopes, token.id)
+    database.prepare('UPDATE ssh_sessions SET scopes = ? WHERE id = ?').run(scopes, session.id)
+    database.close()
+
+    expect(authStore.listApiTokens()[0].scopes).toEqual(['project:read', 'project:write'])
+    expect(authStore.listSshSessions()[0].scopes).toEqual(['home:read', 'project:read', 'project:write'])
+    authStore.close()
+  })
+
   it('creates and authenticates project-scoped API tokens', async () => {
     const tempDir = await createTempDir()
     const authStore = createAuthStore({

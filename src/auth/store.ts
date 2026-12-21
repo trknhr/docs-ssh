@@ -24,7 +24,7 @@ const DEFAULT_SSH_SESSION_SCOPES = [
   'projects:read',
 ] as const
 const DEFAULT_API_TOKEN_SCOPES = ['bootstrap:read', 'project:read', 'sources:read', 'ssh-session:create'] as const
-const API_TOKEN_SCOPES = new Set<AuthApiTokenScope>([
+const API_TOKEN_SCOPES: ReadonlySet<string> = new Set<AuthApiTokenScope>([
   'bootstrap:read',
   'project:read',
   'project:write',
@@ -1366,33 +1366,21 @@ function normalizeApiTokenScopes(scopes: AuthApiTokenScope[] | undefined): AuthA
   return [...new Set(normalized)].sort()
 }
 
-function parseApiTokenScopes(value: string): AuthApiTokenScope[] {
+function parseStoredScopes(value: string): string[] {
+  let parsed: unknown
   try {
-    const parsed = JSON.parse(value) as unknown
-    if (Array.isArray(parsed)) {
-      return normalizeApiTokenScopes(parsed.filter((entry): entry is AuthApiTokenScope => API_TOKEN_SCOPES.has(entry as AuthApiTokenScope)))
-    }
+    parsed = JSON.parse(value)
   } catch {
-    // Older hand-authored rows can still use a comma-separated scope list.
+    parsed = null
   }
 
-  return normalizeApiTokenScopes(
-    value
-      .split(',')
-      .map((scope) => scope.trim())
-      .filter((scope): scope is AuthApiTokenScope => API_TOKEN_SCOPES.has(scope as AuthApiTokenScope)),
-  )
+  if (Array.isArray(parsed)) return parsed.filter((entry) => typeof entry === 'string')
+  return value.split(',').map((scope) => scope.trim())
 }
 
-function parseScopes(value: string): string[] {
-  try {
-    const parsed = JSON.parse(value) as unknown
-    if (Array.isArray(parsed)) return normalizeScopes(parsed.filter((entry): entry is string => typeof entry === 'string'))
-  } catch {
-    // Older hand-authored rows can still use a comma-separated scope list.
-  }
-
-  return normalizeScopes(value.split(','))
+function parseApiTokenScopes(value: string): AuthApiTokenScope[] {
+  const scopes = parseStoredScopes(value).filter((scope): scope is AuthApiTokenScope => API_TOKEN_SCOPES.has(scope))
+  return normalizeApiTokenScopes(scopes)
 }
 
 function createApiTokenSecret(): string {
@@ -1455,7 +1443,7 @@ function parseSshSession(row: AuthSshSessionRow): AuthSshSession {
     principalId: row.principalId,
     publicKey: row.publicKey,
     revokedAt: row.revokedAt,
-    scopes: parseScopes(row.scopes),
+    scopes: normalizeScopes(parseStoredScopes(row.scopes)),
     sourceApiTokenId: row.sourceApiTokenId ?? null,
     tenantId: row.tenantId,
     username: row.username,
@@ -1539,18 +1527,6 @@ function getUserByLogin(database: Database.Database, login: string): AuthUser | 
        WHERE login = ?`,
     )
     .get(login) as UserRow | undefined
-
-  return row ? parseUser(row) : null
-}
-
-function getUserById(database: Database.Database, userId: string): AuthUser | null {
-  const row = database
-    .prepare(
-      `SELECT id, login, display_name AS displayName, principal_id AS principalId, created_at AS createdAt
-       FROM users
-       WHERE id = ?`,
-    )
-    .get(userId) as UserRow | undefined
 
   return row ? parseUser(row) : null
 }
@@ -1659,6 +1635,15 @@ function requireImplicitUser(database: Database.Database): AuthUser {
   }
 
   throw new Error('Multiple owner users exist. Pass --user <login>.')
+}
+
+function findUserForListing(database: Database.Database, userLogin?: string): AuthUser | null {
+  if (userLogin) return getUserByLogin(database, normalizeIdentifier(userLogin, DEFAULT_OWNER_LOGIN))
+  try {
+    return requireImplicitUser(database)
+  } catch {
+    return null
+  }
 }
 
 function resolveTargetUser(database: Database.Database, userLogin?: string): AuthUser {
@@ -2048,7 +2033,7 @@ function countActiveSshSessionsForProject(
   return row.count
 }
 
-function resolveProjectMutator(
+function resolveTenantMember(
   database: Database.Database,
   input: { tenantSlug?: string, userLogin?: string },
 ): {
@@ -2063,12 +2048,13 @@ function resolveProjectMutator(
     throw new Error(`Principal "${user.principalId}" for user "${user.login}" was not found.`)
   }
 
-  const tenant = input.tenantSlug
-    ? getTenantBySlug(database, normalizeIdentifier(input.tenantSlug, DEFAULT_TENANT_SLUG))
-    : (() => {
-        const primaryMembership = getPrimaryMembershipForPrincipal(database, principal.id)
-        return primaryMembership ? getTenantById(database, primaryMembership.tenantId) : null
-      })()
+  let tenant: AuthTenant | null
+  if (input.tenantSlug) {
+    tenant = getTenantBySlug(database, normalizeIdentifier(input.tenantSlug, DEFAULT_TENANT_SLUG))
+  } else {
+    const primaryMembership = getPrimaryMembershipForPrincipal(database, principal.id)
+    tenant = primaryMembership ? getTenantById(database, primaryMembership.tenantId) : null
+  }
   if (!tenant) {
     throw new Error(`Tenant "${input.tenantSlug ?? DEFAULT_TENANT_SLUG}" was not found.`)
   }
@@ -2077,16 +2063,15 @@ function resolveProjectMutator(
   if (!membership) {
     throw new Error(`Principal "${principal.id}" is not a member of tenant "${tenant.slug}".`)
   }
-  if (membership.role !== 'owner' && membership.role !== 'admin') {
-    throw new Error(`Principal "${principal.id}" cannot manage projects in tenant "${tenant.slug}".`)
-  }
+  return { membership, principal, tenant, user }
+}
 
-  return {
-    membership,
-    principal,
-    tenant,
-    user,
+function resolveProjectMutator(database: Database.Database, input: { tenantSlug?: string, userLogin?: string }) {
+  const actor = resolveTenantMember(database, input)
+  if (actor.membership.role !== 'owner' && actor.membership.role !== 'admin') {
+    throw new Error(`Principal "${actor.principal.id}" cannot manage projects in tenant "${actor.tenant.slug}".`)
   }
+  return actor
 }
 
 function countUsers(database: Database.Database): number {
@@ -3222,27 +3207,7 @@ export function createAuthStore(opts: { dbPath: string }): AuthStore {
       return parseAuthSshKey(sshKey)
     },
     createSshSession(input: CreateSshSessionInput): AuthSshSession {
-      const user = resolveTargetUser(database, input.userLogin)
-      const principal = getPrincipalById(database, user.principalId)
-      if (!principal) {
-        throw new Error(`Principal "${user.principalId}" for user "${user.login}" was not found.`)
-      }
-
-      const tenant = input.tenantSlug
-        ? getTenantBySlug(database, normalizeIdentifier(input.tenantSlug, DEFAULT_TENANT_SLUG))
-        : (() => {
-            const primaryMembership = getPrimaryMembershipForPrincipal(database, principal.id)
-            return primaryMembership ? getTenantById(database, primaryMembership.tenantId) : null
-          })()
-      if (!tenant) {
-        throw new Error(`Tenant "${input.tenantSlug ?? DEFAULT_TENANT_SLUG}" was not found.`)
-      }
-
-      const membership = getMembershipForPrincipalInTenant(database, principal.id, tenant.id)
-      if (!membership) {
-        throw new Error(`Principal "${principal.id}" is not a member of tenant "${tenant.slug}".`)
-      }
-
+      const { principal, tenant } = resolveTenantMember(database, input)
       const projectSlug = normalizeIdentifier(input.projectSlug, DEFAULT_PROJECT_SLUG)
       const project = getProjectByTenantAndSlug(database, tenant.id, projectSlug)
       if (!project) {
@@ -3426,15 +3391,7 @@ export function createAuthStore(opts: { dbPath: string }): AuthStore {
       return countUsers(database) > 0
     },
     listApiTokens(opts: ListApiTokensOptions = {}): AuthApiToken[] {
-      const user = opts.userLogin
-        ? getUserByLogin(database, normalizeIdentifier(opts.userLogin, DEFAULT_OWNER_LOGIN))
-        : (() => {
-            try {
-              return requireImplicitUser(database)
-            } catch {
-              return null
-            }
-          })()
+      const user = findUserForListing(database, opts.userLogin)
       if (!user) return []
 
       const conditions = ['at.principal_id = ?', 'p.archived_at IS NULL']
@@ -3484,15 +3441,7 @@ export function createAuthStore(opts: { dbPath: string }): AuthStore {
       return listUsersForTenant(database, tenant.id)
     },
     listProjects(opts: ListProjectsOptions = {}): AuthProject[] {
-      const user = opts.userLogin
-        ? getUserByLogin(database, normalizeIdentifier(opts.userLogin, DEFAULT_OWNER_LOGIN))
-        : (() => {
-            try {
-              return requireImplicitUser(database)
-            } catch {
-              return null
-            }
-          })()
+      const user = findUserForListing(database, opts.userLogin)
       if (!user) return []
 
       const conditions = ['pm.principal_id = ?']
@@ -3541,15 +3490,7 @@ export function createAuthStore(opts: { dbPath: string }): AuthStore {
         .map((row) => parseProject(row as AuthProjectRow))
     },
     listSshSessions(opts: ListSshSessionsOptions = {}): AuthSshSession[] {
-      const user = opts.userLogin
-        ? getUserByLogin(database, normalizeIdentifier(opts.userLogin, DEFAULT_OWNER_LOGIN))
-        : (() => {
-            try {
-              return requireImplicitUser(database)
-            } catch {
-              return null
-            }
-          })()
+      const user = findUserForListing(database, opts.userLogin)
       if (!user) return []
 
       const conditions = ['ss.principal_id = ?']
@@ -3586,15 +3527,7 @@ export function createAuthStore(opts: { dbPath: string }): AuthStore {
         .map((row) => parseSshSession(row as AuthSshSessionRow))
     },
     listAuthIdentities(userLogin): AuthIdentity[] {
-      const user = userLogin
-        ? getUserByLogin(database, normalizeIdentifier(userLogin, DEFAULT_OWNER_LOGIN))
-        : (() => {
-            try {
-              return requireImplicitUser(database)
-            } catch {
-              return null
-            }
-          })()
+      const user = findUserForListing(database, userLogin)
       if (!user) return []
 
       return database
@@ -3609,15 +3542,7 @@ export function createAuthStore(opts: { dbPath: string }): AuthStore {
         .map((row) => parseAuthIdentity(row as AuthIdentityRow))
     },
     listSshKeys(userLogin): AuthSshKey[] {
-      const user = userLogin
-        ? getUserByLogin(database, normalizeIdentifier(userLogin, DEFAULT_OWNER_LOGIN))
-        : (() => {
-            try {
-              return requireImplicitUser(database)
-            } catch {
-              return null
-            }
-          })()
+      const user = findUserForListing(database, userLogin)
       if (!user) return []
 
       return database

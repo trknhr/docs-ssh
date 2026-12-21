@@ -24,7 +24,7 @@ export async function writeHostKey(path: string, pem: string): Promise<void> {
 export async function ensureHostKey(path: string): Promise<Buffer> {
   try {
     const pem = await readFile(path)
-    console.log(`Loaded host key from ${path} (SHA256:${getHostKeyFingerprint(pem)})`)
+    logHostKeyFingerprint(path, pem)
     return pem
   } catch (error) {
     if (!(error && typeof error === 'object' && 'code' in error && error.code === 'ENOENT')) {
