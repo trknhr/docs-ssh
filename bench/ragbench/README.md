@@ -1,13 +1,11 @@
-# RAGBench docs-ssh Benchmark
+# RAGBench docs-ssh benchmark
 
-This benchmark builds a retrieval-only comparison for RAGBench samples. It stores the
-same cases as local files and, when requested, as docs-ssh task files so runners can
-compare evidence-document retrieval on the same inputs.
+Compare which evidence documents each runner retrieves for the same RAGBench cases.
+The runners read cases from local files or from a docs-ssh project.
 
-Generated benchmark data is written under `.bench/ragbench/`. That directory is
-ignored and should remain untracked.
+Keep generated data in the ignored `.bench/ragbench/` directory.
 
-## Local Workflow
+## Local workflow
 
 Fetch a 50-case technical-doc sample:
 
@@ -46,7 +44,7 @@ pnpm bench:ragbench:score -- --runs .bench/ragbench/runs/vector.jsonl --output .
 The score command writes `.bench/ragbench/runs/vector.scores.json` and prints the
 summary to stdout.
 
-## Optional docs-ssh Run
+## Optional docs-ssh run
 
 The docs-ssh runner needs a project-scoped SSH command in
 `DOCS_SSH_BENCH_SSH_COMMAND`. Create a token session for the `ragbench` project
@@ -84,7 +82,7 @@ pnpm bench:ragbench:materialize -- --remote-root /projects/ragbench/tasks/ragben
 pnpm bench:ragbench:docs-ssh -- --remote-root /projects/ragbench/tasks/ragbench-cases
 ```
 
-## Agentic Runs
+## Agentic runs
 
 Agentic runs use Codex per case and score the document IDs returned by the agent.
 Set the model explicitly if needed:
@@ -114,16 +112,16 @@ pnpm bench:ragbench:agent:docs-ssh -- --limit 10
 pnpm bench:ragbench:score -- --runs .bench/ragbench/runs/docs-ssh-agent.jsonl
 ```
 
-Agentic runs default to `--limit 10` because they make one Codex call per case.
-Use `--limit all` or a larger number for longer paid runs. Per-case prompts and
-final model messages are written under `.bench/ragbench/agent/`. The runner also
-defaults Codex reasoning effort to `low` for throughput; override with
+The runner makes one Codex call per case and defaults to `--limit 10`. Use `--limit all`
+or a larger number for longer paid runs. The runner saves prompts and final messages
+under `.bench/ragbench/agent/`.
+
+Codex defaults to `low` reasoning effort for these runs. Override it with
 `--reasoning-effort <value>` or `DOCS_SSH_BENCH_CODEX_REASONING_EFFORT`.
-It also treats each case as a one-turn run by default and sets a tool-call budget
-of 8. Override with `--max-turns <n>` and `--max-tool-calls <n>` when you need a
-different budget. Codex CLI does not expose a native turn-limit flag here, so the
-runner records Codex JSONL events and marks a case as errored if the budget is
-exceeded.
+Each case has a budget of one turn and eight tool calls. Adjust these limits with
+`--max-turns <n>` and `--max-tool-calls <n>`. The runner counts turns and tool calls
+in Codex JSONL events and flags cases that exceed the budget.
+
 Nested Codex runs use `--ignore-user-config`, `--ignore-rules`, and `--ephemeral`
 so global skills or project rules do not replace the benchmark-provided retrieval
 interface. For the cleanest run, point `--codex-home` or
@@ -147,7 +145,7 @@ These runs do not evaluate answer quality. They only score retrieval against the
 available support-document labels. If those labels are absent or incomplete, cases
 may be skipped or hit rates may understate useful retrieval.
 
-## First Local Smokes
+## First local smokes
 
 On 2026-06-25, the 50-case `emanual` test workflow completed locally:
 

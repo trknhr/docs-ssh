@@ -1,23 +1,12 @@
 # docs-ssh
 
-Expose project files and agent workspaces over SSH and authenticated HTTP, with a browser viewer for humans.
-
-Docs: https://trknhr.github.io/docs-ssh/
+docs-ssh stores project files outside your Git repository. Agents access them over SSH or authenticated HTTP. You can open the same files in your browser.
 
 ## Why?
 
-Coding agents produce a lot of temporary knowledge:
+A coding agent may need investigation notes or benchmark results days after a chat ends. Save those files in a project workspace so the next session can pick up the work.
 
-- implementation plans
-- investigation notes
-- benchmark results
-- task handoffs
-
-This context may be useful for days or weeks, but not forever. Chat history can disappear, while committing every intermediate artifact to Git mixes short-lived notes with durable project documentation.
-
-docs-ssh is a workspace between chat history and Git: persistent enough for agents and humans to revisit, but separate from the source repository. Agents use familiar shell tools over SSH or a direct HTTP Files API, while humans use the browser viewer.
-
-## Learn More
+## Learn more
 
 - [Design and motivation: *Project Docs over SSH for AI Agents*](https://dev.to/trknhr/project-docs-over-ssh-for-ai-agents-35jo)
 - [MultiHop-RAG benchmark design and results](./bench/multihop-rag/README.md#2026-06-30-100-case-result)
@@ -32,7 +21,7 @@ npm install --global docs-ssh
 docs-ssh --help
 ```
 
-## Run Locally
+## Run locally
 
 ```bash
 pnpm install
@@ -53,7 +42,7 @@ docs-ssh status --json
 ssh localhost -p 2222 bootstrap --json
 ```
 
-## Common Commands
+## Common commands
 
 ```bash
 pnpm test
@@ -62,7 +51,7 @@ pnpm run site:build
 pnpm run smoke
 ```
 
-Useful CLI flows:
+Configure a project, sign in, and install the agent skill. Use `token login` for automation.
 
 ```bash
 docs-ssh config init
@@ -120,7 +109,6 @@ forms, popups, and parent-page access disabled.
 
 ## Notes
 
-- Runtime target is Node 24.
 - Matching `v*.*.*` tags publish the Docker image and npm package through the Release workflow.
 - Keep the tag and `package.json` version aligned.
 - Use `pnpm run smoke` before release tags.
@@ -129,23 +117,23 @@ forms, popups, and parent-page access disabled.
 
 ### Why not Git?
 
-Git is still the right home for durable docs that should evolve with the code, such as READMEs, runbooks, and ADRs. docs-ssh is for intermediate work that is useful now but likely to become stale: discarded plans, investigation traces, verification results, and handoff notes.
+Keep READMEs, runbooks, and architecture decisions in Git so you can review them with the code. Use docs-ssh for short-lived work such as investigation logs and handoff notes.
 
 ### Why not SQLite?
 
-Workspace source content stays file-based so humans and agents can inspect and edit it with ordinary tools. docs-ssh uses SQLite for authentication, sessions, Artifact metadata, and immutable published Artifact revisions.
+Files let people and agents inspect and edit the workspace with standard tools. docs-ssh uses SQLite for authentication, sessions, artifact metadata, and immutable published revisions.
 
 ### Why not MCP?
 
-MCP is an integration protocol, not a storage policy. docs-ssh deliberately uses an interface that agents already understand: SSH plus filesystem commands. The two approaches are complementary; an MCP server could expose the same workspace.
+Agents can use SSH and standard filesystem commands directly. An MCP server could expose the same workspace.
 
 ### Why SSH?
 
-Agents already know how to use `ls`, `find`, `rg`, and small file reads. SSH makes those operations remote, authenticated, scriptable, and easy to trace, without requiring a project-specific client. The browser viewer remains available for humans.
+SSH lets agents run `ls`, `find`, and `rg` on a remote workspace without installing a project-specific client. You can script and trace those commands.
 
 ### Why HTTP too?
 
-Some agent sandboxes can make HTTP requests more easily than they can open an interactive SSH session. The HTTP Files API exposes the same project-scoped storage without requiring a shell, while SSH remains available for exploration and shell-native workflows.
+Some agent sandboxes allow HTTP requests but restrict SSH connections. The HTTP Files API gives those agents access to the same project files without opening a shell.
 
 ## License
 
