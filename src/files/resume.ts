@@ -26,7 +26,7 @@ function parseIssue(entry: WorkspaceEntry, markdown: string): ResumeIssue {
   const issue: ResumeIssue = {
     path: entry.path,
     modifiedAt: entry.modifiedAt,
-    title: entry.name.slice(0, -3),
+    title: '',
     status: null,
     next: null,
     decisions: null,
@@ -35,14 +35,20 @@ function parseIssue(entry: WorkspaceEntry, markdown: string): ResumeIssue {
   let section: Field | undefined
   let inHeader = true
   for (const token of marked.lexer(markdown)) {
-    if (token.type === 'heading' && token.depth === 1) {
-      if (inHeader) issue.title = token.text.trim() || issue.title
-      section = undefined
-    } else if (token.type === 'heading' && token.depth === 2) {
+    if (token.type === 'heading') {
+      if (inHeader && token.depth === 1 && !issue.title) {
+        issue.title = token.text.trim()
+        continue
+      }
       inHeader = false
-      section = findField(token.text.trim())
-      if (section) issue[section] = null
-    } else if (section) {
+      if (token.depth <= 2) {
+        section = token.depth === 2 ? findField(token.text.trim()) : undefined
+        if (section) issue[section] = null
+        continue
+      }
+    }
+    if (section) {
+      if (token.type === 'space' && !issue[section]) continue
       issue[section] = (issue[section] ?? '') + token.raw
     } else if (inHeader && token.type === 'paragraph') {
       for (const line of token.raw.split('\n')) {
@@ -53,7 +59,8 @@ function parseIssue(entry: WorkspaceEntry, markdown: string): ResumeIssue {
       }
     }
   }
-  for (const key of fields) issue[key] = issue[key]?.trim() || null
+  issue.title ||= entry.name.slice(0, -3)
+  for (const key of fields) issue[key] = issue[key]?.trimEnd() || null
   return issue
 }
 

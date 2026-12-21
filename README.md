@@ -121,7 +121,7 @@ Test a retry after a dropped connection.
 Keep the original file until the replacement is complete.
 
 ## Results
-See [timeout test](tasks/upload-retries/result.md).
+See [timeout test](../tasks/upload-retries/result.md).
 ```
 
 Resume reads `issues/*.md` except `README.md`. It shows each file's path, modification

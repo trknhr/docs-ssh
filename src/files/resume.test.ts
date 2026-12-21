@@ -20,7 +20,7 @@ describe('resume', () => {
         '# Fix uploads', '## Goal', 'Do not include this section.',
         '## Status', 'In progress', '## Next', '1. Test retries', '2. Review notes',
         '## Decisions', 'Keep staging files local.',
-        '## Results', '[Trace](tasks/upload/result.md)', '## Other', 'Omitted.',
+        '## Results', '[Trace](../tasks/upload/result.md)', '## Other', 'Omitted.',
       ].join('\r\n'),
       'issues/second.md': '# Second\nstatus: blocked\nnext: Ask for access',
     }
@@ -35,7 +35,7 @@ describe('resume', () => {
       {
         title: 'Fix uploads', path: 'issues/first.md', modifiedAt: entry('first.md', 3).modifiedAt,
         status: 'In progress', next: '1. Test retries\n2. Review notes',
-        decisions: 'Keep staging files local.', results: '[Trace](tasks/upload/result.md)',
+        decisions: 'Keep staging files local.', results: '[Trace](../tasks/upload/result.md)',
       },
       {
         title: 'Second', path: 'issues/second.md', modifiedAt: entry('second.md').modifiedAt,
@@ -48,6 +48,24 @@ describe('resume', () => {
     expect(text).toContain(entry('first.md', 3).modifiedAt)
     expect(text).toContain('tasks/upload/result.md')
     expect(text).not.toContain('Omitted')
+  })
+
+  it.each(['#', '###', '####'])('stops reading short fields at %s after the title', async heading => {
+    const markdown = `# Review\nstatus: open\n\n${heading} Previous attempt\nstatus: done\nnext: stale`
+    const summary = await collectResume([entry('review.md')], async () => markdown, { project: 'demo', limit: 5 })
+    expect(summary.issues).toMatchObject([{ title: 'Review', status: 'open', next: null }])
+  })
+
+  it('preserves code indentation and nested headings inside sections', async () => {
+    const markdown = [
+      '## Next', '', '  ', '    if ready:', '        run()', '',
+      '## Results', '### Retry', 'Passed.', '',
+    ].join('\n')
+    const summary = await collectResume([entry('retry.md')], async () => markdown, { project: 'demo', limit: 5 })
+    expect(summary.issues[0]).toMatchObject({
+      next: '    if ready:\n        run()',
+      results: '### Retry\nPassed.',
+    })
   })
 
   it('limits open issues after filtering and breaks timestamp ties by path', async () => {
