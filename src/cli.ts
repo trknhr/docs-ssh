@@ -28,7 +28,7 @@ import {
 import type { SourceRegistry, SourceSpec } from './sources/types.js'
 import { getGitRepoPreset } from './ingest/presets.js'
 import { findProjectConfig } from './project-config.js'
-import { runFilesCommand } from './files/command.js'
+import { RESUME_USAGE, runFilesCommand, runResumeCommand } from './files/command.js'
 import {
   createAgentsMarkdown,
   createSetupMarkdown,
@@ -107,6 +107,7 @@ Usage:
   docs-ssh ingest git-repo <repo-url> [--name <name>] [--subdir <path>] [--ref <ref>] [--default]
   docs-ssh ingest <preset> [--name <name>] [--default]
   docs-ssh sources list
+  ${RESUME_USAGE}
   docs-ssh files list [path] [--json] [--project <slug>] [--viewer-origin <url>]
   docs-ssh files stat [path] [--json] [--project <slug>] [--viewer-origin <url>]
   docs-ssh files search <query> [--path <path>] [--glob <glob>]... [--limit <n>] [--mode literal|regex] [--case smart|sensitive|insensitive] [--json]
@@ -1635,6 +1636,11 @@ async function main() {
 
   if (command === 'files') {
     await runFilesCommand(argv.slice(1))
+    return
+  }
+
+  if (command === 'resume') {
+    await runResumeCommand(argv.slice(1))
     return
   }
 

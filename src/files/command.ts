@@ -2,6 +2,7 @@ import { Buffer } from 'node:buffer'
 import { readFile, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { findProjectConfig } from '../project-config.js'
+import { collectResume, formatResume } from './resume.js'
 import type { WorkspaceEntry } from '../workspace/file-service.js'
 import type {
   WorkspaceSearchCase,
@@ -292,6 +293,16 @@ function writeJson(output: WritableOutput, value: unknown): void {
   output.write(`${JSON.stringify(value, null, 2)}\n`)
 }
 
+function listEntries(config: FilesCommandConfig, options: FilesCommandOptions, path = '') {
+  const url = createProjectUrl(config, 'entries')
+  if (path) url.searchParams.set('path', path)
+  return requestJson<EntriesPayload>(config, url, options)
+}
+
+function readProjectFile(config: FilesCommandConfig, options: FilesCommandOptions, path: string) {
+  return request(config, createProjectUrl(config, `files/${encodeURIComponent(path)}`), options)
+}
+
 function formatEntry(entry: WorkspaceEntry): string {
   const type = entry.type === 'directory' ? 'dir' : 'file'
   const size = entry.size === null ? '-' : String(entry.size)
@@ -304,6 +315,38 @@ async function readStdin(input: AsyncIterable<string | Uint8Array>): Promise<Buf
     chunks.push(typeof chunk === 'string' ? Buffer.from(chunk) : Buffer.from(chunk))
   }
   return Buffer.concat(chunks)
+}
+
+export const RESUME_USAGE = 'docs-ssh resume [issue] [--limit <n>] [--json] [--project <slug>] [--viewer-origin <url>]'
+
+export async function runResumeCommand(
+  argv: string[],
+  options: FilesCommandOptions = {},
+): Promise<void> {
+  const stdout = options.stdout ?? process.stdout
+  const parsed = parseFilesArgs(argv)
+  if (parsed.switches.has('help')) {
+    stdout.write(`${RESUME_USAGE}
+
+Show the most recently updated open issues (default 5). Select a single issue by
+slug, filename or issues/<name>.md to include it even when closed. Reads Markdown
+from issues/ using the same configuration and DOCS_SSH_TOKEN as docs-ssh files.
+`)
+    return
+  }
+  assertAllowedFlags(parsed, [...COMMON_FLAGS, 'json', 'limit'])
+  assertPositionalCount(parsed, 'resume', 0, 1)
+  const limit = getOptionalInteger(parsed, 'limit') ?? 5
+  if (limit < 1) throw new Error('--limit must be a positive integer.')
+  const config = await resolveFilesCommandConfig(parsed, options)
+  const { entries } = await listEntries(config, options, 'issues')
+  const summary = await collectResume(
+    entries,
+    async path => (await readProjectFile(config, options, path)).text(),
+    { project: config.project, issue: parsed.positionals[0], limit },
+  )
+  if (parsed.switches.has('json')) writeJson(stdout, summary)
+  else stdout.write(formatResume(summary))
 }
 
 export async function runFilesCommand(
@@ -329,10 +372,7 @@ export async function runFilesCommand(
     assertAllowedFlags(parsed, [...COMMON_FLAGS, 'json'])
     assertPositionalCount(parsed, 'list', 0, 1)
     const config = await resolveFilesCommandConfig(parsed, options)
-    const url = createProjectUrl(config, 'entries')
-    const path = parsed.positionals[0] ?? ''
-    if (path) url.searchParams.set('path', path)
-    const result = await requestJson<EntriesPayload>(config, url, options)
+    const result = await listEntries(config, options, parsed.positionals[0])
     if (parsed.switches.has('json')) writeJson(stdout, result)
     else if (result.entries.length === 0) stdout.write('No entries.\n')
     else stdout.write(`${result.entries.map(formatEntry).join('\n')}\n`)
@@ -406,8 +446,7 @@ export async function runFilesCommand(
       throw new Error('--force requires --output <local-path>.')
     }
     const config = await resolveFilesCommandConfig(parsed, options)
-    const url = createProjectUrl(config, `files/${encodeURIComponent(parsed.positionals[0])}`)
-    const response = await request(config, url, options)
+    const response = await readProjectFile(config, options, parsed.positionals[0])
     const content = Buffer.from(await response.arrayBuffer())
     if (!outputPath || outputPath === '-') {
       stdout.write(content)

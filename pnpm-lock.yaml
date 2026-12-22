@@ -20,6 +20,9 @@ importers:
       just-bash:
         specifier: ^2.14.0
         version: 2.14.0
+      marked:
+        specifier: ^17.0.6
+        version: 17.0.6
       ssh2:
         specifier: ^1.16.0
         version: 1.17.0
@@ -48,9 +51,6 @@ importers:
       dompurify:
         specifier: ^3.3.3
         version: 3.3.3
-      marked:
-        specifier: ^17.0.6
-        version: 17.0.6
       react:
         specifier: ^19.2.4
         version: 19.2.4

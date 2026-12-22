@@ -81,6 +81,7 @@
     "chalk": "^5.6.2",
     "jose": "^6.2.2",
     "just-bash": "^2.14.0",
+    "marked": "^17.0.6",
     "ssh2": "^1.16.0"
   },
   "devDependencies": {
@@ -92,7 +93,6 @@
     "@vitejs/plugin-react": "^6.0.1",
     "allotment": "^1.20.5",
     "dompurify": "^3.3.3",
-    "marked": "^17.0.6",
     "react": "^19.2.4",
     "react-arborist": "^3.4.3",
     "react-dom": "^19.2.4",

@@ -94,6 +94,48 @@ the other operations support structured `--json` output. HTTP writes share stora
 the Viewer. See the [HTTP Files API reference](./docs/http-files-api.md) for endpoints, path rules,
 and response shapes.
 
+## Resume work in a new session
+
+`docs-ssh resume` shows the five most recently updated open issues. It uses the same
+project and token as `docs-ssh files` and needs only read access.
+
+```bash
+docs-ssh resume
+docs-ssh resume --limit 10 --json
+docs-ssh resume upload-retries
+```
+
+Before ending a session, record what you verified and what to do next.
+Here is a sample `issues/upload-retries.md` file.
+
+```markdown
+# Retry interrupted uploads
+
+## Status
+In progress. A timeout preserves the original file.
+
+## Next
+Test a retry after a dropped connection.
+
+## Decisions
+Keep the original file until the replacement is complete.
+
+## Results
+See [timeout test](../tasks/upload-retries/result.md).
+```
+
+Resume reads `issues/*.md` except `README.md`. It shows each file's path, modification
+time and the text under the headings above. It also reads short fields such as
+`status: open` and `next: ...` before the first section. To inspect the linked result,
+run `docs-ssh files read tasks/upload-retries/result.md`.
+
+To close an issue, put `done`, `closed`, `completed`, `resolved`, `cancelled`, `archived`
+or `完了` on the first line under Status. To read a closed issue, pass its slug,
+filename or project-relative path.
+
+`--json` returns `project`, `issues` and `truncated`. Missing sections are `null`.
+`truncated` is true if Resume reached the limit before checking every issue file.
+
 ## HTML Artifacts
 
 Have an agent store a self-contained HTML file in the remote task artifact directory, then publish
