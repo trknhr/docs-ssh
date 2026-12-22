@@ -1,7 +1,7 @@
 # HTTP Files API
 
-The HTTP Files API gives agents byte-oriented access to the same project workspace exposed over
-SSH and in the Viewer. It is served from the Viewer origin under `/api/v1`.
+The viewer serves the HTTP Files API under `/api/v1`. It reads and writes the same project files
+you can access over SSH.
 
 ## Authentication
 
@@ -12,7 +12,7 @@ Authorization: Bearer dssh_...
 ```
 
 The project slug in the URL must match the token's project. Read operations accept
-`project:read` or `project:write`; mutating operations require `project:write`.
+`project:read` or `project:write`. Writes and directory creation require `project:write`.
 
 ## CLI
 
@@ -29,7 +29,7 @@ docs-ssh files mkdir <path> --json
 ```
 
 Use repeated `--glob` flags for multiple search filters. `read` emits raw bytes when `--output`
-is omitted. The remaining sections describe the underlying HTTP contract.
+is omitted.
 
 ## Endpoints
 
@@ -68,7 +68,7 @@ Example metadata response:
 
 ## Search
 
-Search stays inside the selected project and returns structured matches rather than shell output:
+Search returns structured matches within the selected project.
 
 ```http
 GET /api/v1/projects/default/search?q=needle&path=tasks&mode=literal&case=smart&glob=*.md&limit=100
@@ -111,10 +111,9 @@ Example response:
 returns `200` with an empty `matches` array. `truncated` is `true` when more matches exist than the
 requested limit.
 
-The current backend runs the sandboxed `just-bash` `rg` command with structured JSON output. The
-HTTP contract does not expose raw `rg` flags so the backend can later move to an index without
-changing clients. Searches include hidden files, ignore repository ignore files, skip binary files,
-exclude in-flight HTTP upload files, and do not follow symbolic links.
+The server runs `rg` in the `just-bash` sandbox and parses its JSON output. You can use the search
+parameters above, but the API does not accept raw `rg` flags. Search includes hidden files and
+disregards ignore files. It skips binary files, uploads in progress, and symbolic links.
 
 ## Path and write rules
 
@@ -139,4 +138,4 @@ Errors use a stable JSON envelope:
 }
 ```
 
-Delete, rename, conditional writes, resumable uploads, and ETags are not part of this first slice.
+The API does not support deletion, renaming, conditional writes, resumable uploads, or ETags.

@@ -3,9 +3,12 @@ import { chmod, copyFile, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { dirname, posix, relative, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { parseArgs } from 'node:util'
+import { parseAgentAnswer, parseCodexEventMetrics, type AgentAnswer, type CodexEventMetrics } from '../../agent-output.js'
 import { getCliArgs, readJsonl } from '../io.js'
 import { getMaterializedDocumentRelativePath, type CorpusLayout } from '../materialize.js'
 import type { MultihopDocument, MultihopQuestion, RetrievedCandidate, RetrievalMode, RetrievalRun } from '../types.js'
+
+export { extractJsonObject, parseAgentAnswer, parseCodexEventMetrics } from '../../agent-output.js'
 
 const DEFAULT_DOCUMENTS = '.bench/multihop-rag/normalized/documents.jsonl'
 const DEFAULT_QUESTIONS = '.bench/multihop-rag/normalized/questions.jsonl'
@@ -25,21 +28,6 @@ const WORKSPACE_SANDBOX = 'workspace-write'
 
 type AgentMode = Extract<RetrievalMode, 'docs-ssh-agent' | 'vector-agent'>
 
-interface AgentCandidate {
-  confidence: number | null
-  documentId: string
-  reason: string
-}
-
-interface AgentAnswer {
-  candidates: AgentCandidate[]
-}
-
-interface CodexEventMetrics {
-  toolCallCount: number
-  turnCount: number
-}
-
 interface CodexResult {
   elapsedMs: number
   errors: string[]
@@ -57,11 +45,6 @@ function promptPath(value: string): string {
     return relativePath
   }
   return value
-}
-
-function asRecord(value: unknown): Record<string, unknown> | null {
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) return null
-  return value as Record<string, unknown>
 }
 
 function parsePositiveInteger(name: string, value: string | undefined): number {
@@ -234,104 +217,6 @@ function schemaForTopK(topK: number): unknown {
       },
     },
   }
-}
-
-export function extractJsonObject(text: string): unknown {
-  const trimmed = text.trim()
-  const fenced = trimmed.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/u)
-  const candidate = fenced ? fenced[1].trim() : trimmed
-
-  try {
-    return JSON.parse(candidate)
-  } catch {
-    // Fall through and scan for the first complete JSON object.
-  }
-
-  const start = candidate.indexOf('{')
-  if (start === -1) throw new Error('Codex final message did not contain a JSON object')
-
-  let depth = 0
-  let escaped = false
-  let inString = false
-  for (let index = start; index < candidate.length; index += 1) {
-    const char = candidate[index]
-    if (inString) {
-      if (escaped) escaped = false
-      else if (char === '\\') escaped = true
-      else if (char === '"') inString = false
-      continue
-    }
-
-    if (char === '"') inString = true
-    else if (char === '{') depth += 1
-    else if (char === '}') {
-      depth -= 1
-      if (depth === 0) return JSON.parse(candidate.slice(start, index + 1))
-    }
-  }
-
-  throw new Error('Codex final message did not contain a complete JSON object')
-}
-
-export function parseAgentAnswer(text: string): AgentAnswer {
-  const parsed = extractJsonObject(text)
-  const record = asRecord(parsed)
-  if (!record) throw new Error('Codex final JSON must be an object')
-  if (!Array.isArray(record.candidates)) throw new Error('Codex final JSON candidates must be an array')
-
-  return {
-    candidates: record.candidates.map((candidate, index): AgentCandidate => {
-      const candidateRecord = asRecord(candidate)
-      if (!candidateRecord) throw new Error(`Codex candidate ${index} must be an object`)
-      if (typeof candidateRecord.documentId !== 'string') {
-        throw new Error(`Codex candidate ${index}.documentId must be a string`)
-      }
-      if (candidateRecord.reason !== undefined && typeof candidateRecord.reason !== 'string') {
-        throw new Error(`Codex candidate ${index}.reason must be a string`)
-      }
-      if (
-        candidateRecord.confidence !== undefined &&
-        candidateRecord.confidence !== null &&
-        (typeof candidateRecord.confidence !== 'number' || !Number.isFinite(candidateRecord.confidence))
-      ) {
-        throw new Error(`Codex candidate ${index}.confidence must be a finite number or null`)
-      }
-      return {
-        confidence: typeof candidateRecord.confidence === 'number' ? candidateRecord.confidence : null,
-        documentId: candidateRecord.documentId,
-        reason: typeof candidateRecord.reason === 'string' ? candidateRecord.reason : '',
-      }
-    }),
-  }
-}
-
-export function parseCodexEventMetrics(output: string): CodexEventMetrics {
-  let toolCallCount = 0
-  let turnCount = 0
-
-  for (const line of output.split(/\r?\n/u)) {
-    const trimmed = line.trim()
-    if (!trimmed) continue
-    let parsed: unknown
-    try {
-      parsed = JSON.parse(trimmed)
-    } catch {
-      continue
-    }
-    const record = asRecord(parsed)
-    if (!record) continue
-    if (record.type === 'turn.started') turnCount += 1
-    if (record.type !== 'item.started') continue
-    const item = asRecord(record.item)
-    if (!item) continue
-    if (item.type === 'command_execution' || item.type === 'mcp_tool_call' || item.type === 'web_search') {
-      toolCallCount += 1
-    } else if (typeof item.type === 'string' && item.type.endsWith('_tool_call')) {
-      toolCallCount += 1
-    }
-  }
-
-  return { toolCallCount, turnCount }
 }
 
 export function makeVectorPrompt(opts: {

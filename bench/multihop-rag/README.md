@@ -1,10 +1,8 @@
-# MultiHop-RAG docs-ssh Benchmark Design
+# MultiHop-RAG docs-ssh benchmark design
 
-This benchmark compares whether an agent can retrieve evidence from a project
-filesystem exposed by docs-ssh, versus RAG-style retrieval over the same corpus.
-MultiHop-RAG is the first target because each query requires evidence spread
-across multiple documents, which matches the docs-ssh use case better than
-single-passage lookup.
+This benchmark compares how well a docs-ssh agent and other retrieval methods
+find evidence in the same corpus. MultiHop-RAG questions require evidence from
+multiple documents.
 
 References:
 
@@ -16,7 +14,7 @@ References:
 - Measure evidence retrieval on a fixed corpus before measuring final answer
   quality.
 - Keep the docs-ssh project corpus-only. Gold answers, gold evidence, and case
-  labels stay in the benchmark harness.
+  labels stay in the local benchmark files.
 - Compare shell-native agent search against RAG baselines under explicit budgets.
 - Track operational cost: latency, SSH round trips, command count, bytes read,
   model calls, token usage where available, and errors.
@@ -25,17 +23,14 @@ References:
 
 ## Non-goals
 
-- This is not a live-web browsing benchmark.
-- This does not try to prove vector search is obsolete. The useful comparison is
-  docs-ssh agentic search against reasonable lexical, dense, and hybrid RAG
-  baselines.
-- FRAMES is intentionally deferred. It should reuse this harness once the
-  MultiHop-RAG pipeline is stable.
+The benchmark excludes live web searches and FRAMES. It compares agent searches
+with lexical, dense, and hybrid retrieval on the same corpus.
 
-## Repository Policy
+## Repository policy
 
-Keep the benchmark harness in the repository:
+Keep these files in the repository.
 
+- `bench/agent-output.ts`
 - `bench/multihop-rag/*.ts`
 - `bench/multihop-rag/retrieval/*.ts`
 - this README
@@ -51,10 +46,7 @@ Do not commit generated benchmark state:
 - `.bench/multihop-rag/agent/`
 - local SSH keys, auth DBs, tokens, or API keys
 
-This keeps the result reproducible without putting dataset snapshots, model
-traces, local server state, or credentials in git.
-
-## Data Boundary
+## Data boundary
 
 The docs-ssh project must contain only the readable corpus:
 
@@ -69,7 +61,7 @@ The docs-ssh project must contain only the readable corpus:
           <slugified-title>__<documentId>.md
 ```
 
-The benchmark harness keeps all evaluation-only data outside the project:
+Keep all evaluation data outside the project.
 
 ```text
 .bench/multihop-rag/
@@ -94,7 +86,7 @@ The benchmark harness keeps all evaluation-only data outside the project:
 Gold answers and support document IDs must never be written under the
 materialized corpus tree or the remote `/projects/multihop-rag/` tree.
 
-## Normalized Types
+## Normalized types
 
 The fetch step converts source data into stable JSONL files:
 
@@ -160,19 +152,14 @@ derive `doc_<sha256-prefix>` from stable source fields.
 
 ### BM25
 
-Local deterministic baseline. This is the first baseline because it is cheap,
-fast, reproducible, and stronger than naive keyword matching.
-
-Output: ranked document IDs.
+BM25 scores documents locally based on how often query terms occur. It returns ranked
+document IDs without making model calls.
 
 ### Dense
 
-Optional embedding baseline. The implementation should cache embeddings under
-`.bench/multihop-rag/cache/` and record the embedding model in the run metadata.
-
-Output: ranked document IDs.
-
-Run with:
+Dense retrieval ranks documents by the cosine similarity of their embeddings
+to the question embedding. The runner caches embeddings under
+`.bench/multihop-rag/cache/`. Record the embedding model in the run metadata.
 
 ```bash
 OPENAI_API_KEY=... pnpm bench:multihop:run -- \
@@ -185,12 +172,8 @@ OPENAI_API_KEY=... pnpm bench:multihop:run -- \
 
 ### Hybrid
 
-BM25 plus dense retrieval, combined with reciprocal-rank fusion. A reranker can
-be added later, but it must be reported as a separate run variant.
-
-Output: ranked document IDs.
-
-Run with:
+Hybrid retrieval combines BM25 and dense rankings with reciprocal-rank fusion.
+Report runs that use a reranker separately.
 
 ```bash
 OPENAI_API_KEY=... pnpm bench:multihop:run -- \
@@ -203,11 +186,7 @@ OPENAI_API_KEY=... pnpm bench:multihop:run -- \
 
 ### Hybrid rerank
 
-BM25 and dense retrieval are fused first, then the top candidates are reranked by
-a small LLM call. This is the strongest RAG-style baseline in the current
-harness, but it is also the most expensive.
-
-Run with:
+The reranker makes an extra model call to reorder the top hybrid candidates.
 
 ```bash
 OPENAI_API_KEY=... pnpm bench:multihop:run -- \
@@ -222,23 +201,19 @@ OPENAI_API_KEY=... pnpm bench:multihop:run -- \
 
 ### docs-ssh-direct
 
-Non-agent lower-bound for docs-ssh access overhead. It uses scripted lexical
-queries over SSH with `batch`, `rg`, and `read-range`. This is not the product
-claim, but it tells us whether the transport and materialized tree are too slow.
-
-Output: ranked document IDs plus command and byte metrics.
+The direct runner measures SSH overhead with scripted queries using `batch`,
+`rg`, and `read-range`. It records ranked document IDs, command counts, and bytes read.
 
 ### vector-agent
 
-Codex is given a small retrieval tool surface backed by the local RAG index:
+Codex queries the local index with two tools.
 
 ```text
 search(query, topK)
 read-many(documentIds, startLine, endLine)
 ```
 
-This is the fair comparison for `docs-ssh-agent`: both are agentic and both get a
-bounded read API.
+Both agent modes let Codex read selected line ranges.
 
 ### docs-ssh-agent
 
@@ -326,7 +301,7 @@ Answer-generation metrics come later:
 - citation precision
 - answer abstention accuracy when unsupported cases are added
 
-## Reproduction Workflow
+## Reproduction workflow
 
 Fetch and normalize the first 100 valid cases:
 
@@ -443,43 +418,28 @@ pnpm bench:multihop:score -- \
   --cases-output .bench/multihop-rag/runs/docs-ssh-agent-structured-limit100-c4-filled.scores.jsonl
 ```
 
-## Implementation Phases
+## Implementation phases
 
-1. Add fetch and normalize. Done in this branch.
-   - Download or read MultiHop-RAG data.
-   - Write `documents.jsonl`, `questions.jsonl`, and `gold.jsonl`.
-   - Add validation for duplicate IDs, unsafe IDs, empty evidence, and missing
-     documents.
+### Implemented
 
-2. Add materialization. Done in this branch.
-   - Write the local corpus tree.
-   - Optionally stream the same corpus tree to docs-ssh with tar.
-   - Write a project README and manifest that describe corpus layout only.
+- Fetch and normalize MultiHop-RAG data into `documents.jsonl`,
+  `questions.jsonl`, and `gold.jsonl`. Check IDs and supporting evidence.
+- Write the corpus to a local tree with a README and manifest that describe
+  the layout. Keep answers and evidence labels outside the tree.
+- Run BM25, dense, hybrid, and hybrid retrieval with reranking.
+  Use `docs-ssh-direct` to check the remote tree and measure SSH round trips.
+- Run `vector-agent` and `docs-ssh-agent` with budgets in the outer runner.
+  Save prompts, JSONL events, and final answers under
+  `.bench/multihop-rag/agent/`.
+- Score retrieval runs against `gold.jsonl` and write a JSON summary and
+  per-case scores.
 
-3. Add scoring. Done in this branch.
-   - Score any run JSONL against `gold.jsonl`.
-   - Print a compact JSON summary and write detailed per-case scores.
+### Deferred
 
-4. Add BM25 and docs-ssh-direct. BM25 is done in this branch.
-   - BM25 validates metric plumbing.
-   - docs-ssh-direct validates remote tree layout and round-trip cost.
-
-5. Add vector-agent and docs-ssh-agent. Done in this branch.
-   - Keep both agent prompts symmetrical.
-   - Enforce budgets in the outer runner.
-   - Persist prompts, model JSONL events, and final parsed JSON under
-     `.bench/multihop-rag/agent/`.
-
-6. Add dense and hybrid. Done in this branch.
-   - Dense and hybrid make the baseline credible before publishing results.
-   - Record index configuration in each run.
-
-7. Add answer generation.
-   - Use retrieved documents only.
-   - Separate retrieval miss from reasoning miss.
-
-8. Add FRAMES as a second dataset.
-   - Reuse the same normalized schema and runner interfaces.
+- Evaluate answers generated from retrieved documents. Distinguish missing
+  evidence from reasoning errors.
+- If the benchmark expands to FRAMES, reuse the normalized schema and runner
+  interfaces.
 
 ## Reporting
 
@@ -494,12 +454,10 @@ A publishable result should include:
 - 5 to 10 trace examples that show how docs-ssh-agent searched
 - known limitations and failed cases
 
-Avoid claiming docs-ssh is a better retriever than RAG unless hybrid baselines are
-included. The stronger claim is narrower: docs-ssh exposes project docs as a
-shell-native corpus, and agentic search over that corpus can be measured against
-RAG-style retrieval with the same evidence labels.
+Include hybrid baselines before comparing docs-ssh with RAG. Use the same
+evidence labels for each retrieval method.
 
-## First Smoke
+## First smoke
 
 On 2026-06-29, a 50-case local BM25 smoke completed against the Hugging Face
 `yixuantt/MultiHopRAG` dataset:
@@ -523,7 +481,7 @@ On 2026-06-29, a 50-case local BM25 smoke completed against the Hugging Face
 }
 ```
 
-## 2026-06-30 100-Case Result
+## 2026-06-30 100-case result
 
 Dataset:
 
@@ -550,32 +508,18 @@ below reports the merged error-free run.
 | Hybrid + rerank | 100 | 9 | 0.700 | 0.970 | 0.520 | 0.774 | 0.818 | 1726ms | 2647ms |
 | docs-ssh agent | 100 | 0 | 0.910 | 0.990 | 0.730 | 0.884 | 0.947 | 87784ms | 168823ms |
 
-Case-level docs-ssh agent breakdown:
+In the top five results, the docs-ssh agent recovered all evidence documents
+for 73 cases and some evidence for 26 more. It missed every evidence document
+in one case. The agent searched the filesystem without a vector index and
+achieved the highest recall in this run. Its average latency was about 88 seconds
+per case. Hybrid retrieval with reranking averaged 1.7 seconds.
 
-- 73 cases recovered all gold evidence documents in top 5.
-- 26 cases recovered at least one, but not all, gold evidence documents in top 5.
-- 1 case missed every gold evidence document in top 5.
+### Tool output per case
 
-Interpretation:
-
-- `any@5 = 0.990` means 99 of 100 cases had at least one gold evidence document
-  in the top 5.
-- `all@5 = 0.730` means 73 of 100 cases had every gold evidence document in the
-  top 5.
-- The docs-ssh agent was strongest on retrieval quality, especially multi-hop
-  evidence coverage, but much slower than RAG-style baselines.
-- The useful claim is not that docs-ssh is faster than RAG. It is that exposing
-  project docs as a shell-native filesystem lets an agent perform strong
-  multi-document retrieval without a vector index.
-
-Context and command-output pressure:
-
-The merged run summary includes lightweight `bytesRead` fields for selected
-candidate previews, but those fields do not represent the full amount of tool
-output delivered to the nested Codex agent. To estimate context pressure, inspect
-the saved agent traces under `.bench/multihop-rag/agent/` and sum
-`command_execution` `aggregated_output` bytes from `stdout.log`. Token counts
-below use a rough `bytes / 4` approximation, not an exact tokenizer.
+`bytesRead` counts candidate previews. To measure total tool output, sum
+the bytes in `command_execution` events' `aggregated_output` fields in each
+agent trace's `stdout.log` under `.bench/multihop-rag/agent/`. The token estimates
+below assume four bytes per token.
 
 | metric | value |
 | --- | ---: |
@@ -586,8 +530,7 @@ below use a rough `bytes / 4` approximation, not an exact tokenizer.
 | Average command executions per case | 6.58 |
 | p95 command executions per case | 12 |
 
-Most context pressure came from broad `rg` and `rg --files` output rather than
-targeted `read-range` calls:
+Broad `rg` searches, including `rg --files`, returned most of the output.
 
 | command kind | total output | calls |
 | --- | ---: | ---: |
@@ -595,8 +538,5 @@ targeted `read-range` calls:
 | `read-range` | 1.55 MB | 120 |
 | `find` | 0.39 MB | 70 |
 
-This means the current result should not be described as context-efficient. The
-more accurate claim is that the docs-ssh agent achieved strong retrieval quality
-with high latency and a fat-tail context profile. The next benchmark improvement
-should enforce a per-command output cap or truncating remote helper so broad
-search commands cannot flood the agent context.
+Tool output reached 1.45 MB in one case. A follow-up run should cap output
+per command and measure how that affects recall and latency.

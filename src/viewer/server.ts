@@ -7,7 +7,6 @@ import { basename, dirname, extname, posix, resolve, sep } from 'node:path'
 import {
   createArtifactStore,
   type ArtifactWithVersions,
-  type ArtifactVisibility,
 } from '../artifacts/store.js'
 import {
   createAuthStore,
@@ -591,16 +590,6 @@ function createCliLoginRequestHtml(request: CliLoginRequest, session: ActiveView
     '</form>',
     '</main>',
     '</body>',
-    '</html>',
-  ].join('')
-}
-
-function createCliLoginCompleteHtml(): string {
-  return [
-    '<!doctype html>',
-    '<html lang="en">',
-    '<head><meta charset="utf-8"><title>docs-ssh CLI authorized</title></head>',
-    '<body><main><h1>docs-ssh CLI authorized</h1><p>You can return to the terminal.</p></main></body>',
     '</html>',
   ].join('')
 }
@@ -2579,13 +2568,14 @@ export function createViewerServer(opts: ViewerServerOptions) {
         return
       }
 
-      if (artifactApiMatch || artifactContentMatch) {
+      const artifactMatch = artifactApiMatch ?? artifactContentMatch
+      if (artifactMatch) {
         if (!artifactStore || !authStore || !session) {
           sendJson(response, 401, { error: 'Sign in to access this artifact.' }, headOnly)
           return
         }
 
-        const publicId = (artifactApiMatch ?? artifactContentMatch)![1]
+        const publicId = artifactMatch[1]
         const artifact = artifactStore.getArtifact(publicId)
         if (!artifact) {
           sendJson(response, 404, { error: 'Artifact not found.' }, headOnly)
@@ -2624,7 +2614,7 @@ export function createViewerServer(opts: ViewerServerOptions) {
             const updated = artifactStore.updateArtifactVisibility({
               principalId: principalSession.principal.id,
               publicId,
-              visibility: visibility as ArtifactVisibility,
+              visibility,
             })
             sendJson(response, 200, {
               artifact: toViewerArtifactPayload(updated, { canManage: true }),
@@ -2970,9 +2960,7 @@ export function createViewerServer(opts: ViewerServerOptions) {
           try {
             await serveStaticFile(staticDir, '/', response, headOnly)
             return
-          } catch {
-            // Fall through to the missing-assets page below.
-          }
+          } catch {}
         }
         if (url.pathname !== '/' && code !== 'ENOENT') {
           sendJson(response, 404, { error: 'Not found.' }, headOnly)

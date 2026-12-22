@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
-import { Bm25Index, type Bm25SearchResult } from './bm25.js'
+import { Bm25Index } from './bm25.js'
 import type { MultihopDocument, MultihopQuestion, RetrievedCandidate, RetrievalRun } from '../types.js'
 
 const DEFAULT_EMBEDDING_MAX_CHARS = 12000
@@ -82,17 +82,11 @@ export function documentEmbeddingText(document: MultihopDocument, maxChars = DEF
   ].join('\n').slice(0, maxChars)
 }
 
-function questionEmbeddingText(question: MultihopQuestion): string {
-  return question.question
-}
-
 async function loadEmbeddingCache(path: string, model: string): Promise<EmbeddingCacheFile> {
   try {
     const parsed = JSON.parse(await readFile(path, 'utf8')) as EmbeddingCacheFile
     if (parsed.model === model && parsed.records && typeof parsed.records === 'object') return parsed
-  } catch {
-    // Missing or stale caches are rebuilt on demand.
-  }
+  } catch {}
   return { model, records: {} }
 }
 
@@ -237,20 +231,13 @@ function rankDenseDocuments(opts: {
     .slice(0, opts.topK)
 }
 
-function toCandidates(results: RankedDocument[], mode: RetrievalRun['mode']): RetrievedCandidate[] {
+function toCandidates(results: RankedDocument[]): RetrievedCandidate[] {
   return results.map((result, index) => ({
     documentId: result.document.documentId,
     rank: index + 1,
     score: result.score,
     textPreview: textPreview(result.document.text),
     path: `corpus/news/${result.document.documentId}.md`,
-  }))
-}
-
-function bm25ToRanked(results: Bm25SearchResult[]): RankedDocument[] {
-  return results.map((result) => ({
-    document: result.document,
-    score: result.score,
   }))
 }
 
@@ -309,7 +296,7 @@ async function ensureQuestionEmbedding(opts: {
     cachePath: opts.cachePath,
     items: [{
       key: `question:${opts.question.caseId}`,
-      text: questionEmbeddingText(opts.question),
+      text: opts.question.question,
     }],
     provider: opts.provider,
   })
@@ -354,7 +341,7 @@ export async function runDenseRetrieval(opts: {
       queryEmbedding: queryEmbedding.vector,
       topK: opts.topK,
     })
-    const candidates = toCandidates(results, 'dense')
+    const candidates = toCandidates(results)
     runs.push({
       bytesRead: candidates.reduce((sum, candidate) => sum + Buffer.byteLength(candidate.textPreview ?? '', 'utf8'), 0),
       candidates,
@@ -411,9 +398,9 @@ export async function runHybridRetrieval(opts: {
       queryEmbedding: queryEmbedding.vector,
       topK: opts.candidateK,
     })
-    const lexical = bm25ToRanked(bm25.search(question.question, opts.candidateK))
+    const lexical = bm25.search(question.question, opts.candidateK)
     const results = reciprocalRankFusion([lexical, dense], opts.topK, opts.rrfK ?? DEFAULT_RRF_K)
-    const candidates = toCandidates(results, 'hybrid')
+    const candidates = toCandidates(results)
     runs.push({
       bytesRead: candidates.reduce((sum, candidate) => sum + Buffer.byteLength(candidate.textPreview ?? '', 'utf8'), 0),
       candidates,
@@ -588,7 +575,7 @@ export async function runHybridRerankRetrieval(opts: {
       queryEmbedding: queryEmbedding.vector,
       topK: opts.candidateK,
     })
-    const lexical = bm25ToRanked(bm25.search(question.question, opts.candidateK))
+    const lexical = bm25.search(question.question, opts.candidateK)
     const fused = reciprocalRankFusion([lexical, dense], opts.rerankTopN, opts.rrfK ?? DEFAULT_RRF_K)
     const candidateDocuments = fused.map((result) => result.document)
     const reranked = await opts.reranker.rerank({
@@ -620,7 +607,7 @@ export async function runHybridRerankRetrieval(opts: {
       rerankedDocuments.push(result)
     }
 
-    const candidates = toCandidates(rerankedDocuments.slice(0, opts.topK), 'hybrid-rerank')
+    const candidates = toCandidates(rerankedDocuments.slice(0, opts.topK))
     runs.push({
       bytesRead: candidates.reduce((sum, candidate) => sum + Buffer.byteLength(candidate.textPreview ?? '', 'utf8'), 0),
       candidates,
